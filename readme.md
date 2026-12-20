@@ -1,6 +1,6 @@
 # NARBE Racer
 
-[Play NARBE Racer](https://narbehouse.github.io/bennyshub/apps/games/NARBEKART/) in your browser or choose it in the Games library in [Benny's Hub](https://narbehouse.github.io/bennyshub/). For offline play, download the Hub library and wait for **Ready offline**.
+[Play NARBE Racer](https://narbehouse.github.io/narbe-racer/) in your browser or choose it in the Games library in [Benny's Hub](https://narbehouse.github.io/bennyshub/). For offline play, download the Hub library and wait for **Ready offline**.
 
 ## Play
 
