@@ -167,11 +167,16 @@ NK.controls = (function () {
   /* ── Raw edges ───────────────────────────────────────────────────────── */
 
   function onRaw(type, code) {
-    if (!running || suspended) return;
+    if (!running || suspended || window.NarbeDrivingTap?.active()) return;
     const p = ownerOf(code);
     if (!p) return;                    // not this scheme's switch (1P one-switch Space)
 
-    if (type === 'down') {
+    if (type === 'cancel') {
+      p.held[code] = false;
+      clearPauseHold(p);
+      if (p.scheme === 'two') applyTwo(p);
+      else if (p.scheme === 'one') game('steer', p.idx, 0);
+    } else if (type === 'down') {
       p.held[code] = true;
       game('pressed', p.idx);          // rocket start: the game decides if it counts
       switch (p.scheme) {
@@ -339,7 +344,7 @@ NK.controls = (function () {
   }
 
   function onPointer(e) {
-    if (!running || suspended) return;
+    if (!running || suspended || window.NarbeDrivingTap?.deciding()) return;
     if (e.type === 'pointerdown') {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const first = pointerLane(e);
@@ -463,12 +468,19 @@ NK.controls = (function () {
 
   function tick(dt) {
     if (!running || suspended) return;
+    const tap = window.NarbeDrivingTap?.active();
     for (let i = 0; i < players; i++) {
       const p = P[i];
-      reconcile(p);
+      if (!tap) reconcile(p);
       updateRange(p);
-      if (p.scheme === 'step-scan') advanceScanner(p, dt);
-      updatePauseHold(p);
+      if (tap) {
+        const state = window.NarbeDrivingTap.indicator(i);
+        if (state?.auto) p.armed = state.direction;
+        p.pauseHold = (state?.taps || 0) / 3;
+      } else {
+        if (p.scheme === 'step-scan') advanceScanner(p, dt);
+        updatePauseHold(p);
+      }
       if (suspended) return;           // that hold just opened the pause menu
       p.cueT -= dt;
       if (p.cueT <= 0) pollCue(p);
@@ -490,7 +502,7 @@ NK.controls = (function () {
   }
 
   const api = {
-    start, stop, suspend, resume, tick, state,
+    start, stop, suspend, resume, tick, state, releaseAll,
     onPause: null,
     isRunning: () => running && !suspended,
     PAUSE_HOLD_SHOW, PAUSE_HOLD_MS, SCAN_PACE

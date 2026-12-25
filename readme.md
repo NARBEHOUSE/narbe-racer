@@ -2,17 +2,21 @@
 
 [Play NARBE Racer](https://narbehouse.github.io/narbe-racer/) in your browser or choose it in the Games library in [Benny's Hub](https://narbehouse.github.io/bennyshub/). For offline play, download the Hub library and wait for **Ready offline**.
 
+## Hub switch controls
+
+Use **Scan** (Space by default) to move the highlight and **Select** (Enter) to choose. With **Auto Scan**, the highlight moves for you. In [Hub Settings](https://narbehouse.github.io/bennyshub/), you can change the buttons and choose whether a tap acts on press or on release. With **On Press** or hold shortcuts off, each tap acts once. To turn off Auto Scan in a game, select the same setting again to confirm.
+
 ## Play
 
-- **Menus** open with nothing selected. Release Space to move to the next choice, hold Space to scan backwards and release Enter to choose. Locked entries are skipped. With **Auto Scan** on, Enter alone works. If scanning is parked, press Enter to resume.
-- **Steering** is the only driving control you need. Your vehicle accelerates and follows the road by itself. Hold Space to slide left or Enter to slide right. A ring beneath your vehicle identifies it.
-- **One switch** uses Auto Scan. Hold Enter to steer the way the side panel shows. Releasing arms the other direction. Choose **Press to Step** in Settings to steer without a sustained hold.
-- **Two players** share a split screen. Player 1 uses Space and Player 2 uses Enter. Each player chooses their own driver and vehicle. Their picks scan automatically and only their switch selects.
+- **Menus** start with nothing highlighted. Scan moves to the next available choice. Select chooses or resumes a parked scan.
+- **Tap to steer** moves one lane per tap. Scan moves left and Select moves right. Your vehicle keeps its lane after you let go. This works automatically with On Press or hold shortcuts off.
+- **One switch** uses Auto Scan. Tap Select to steer toward the lit side. Tap again to keep going that way, or wait until the opposite side lights up. With hold steering, hold Select to move and release to arm the opposite direction.
+- **Two players** share a split screen. Player 1 uses Scan and Player 2 uses Select. Each player chooses their own driver and vehicle. Their picks scan automatically and only their switch selects.
 - **Touch** anywhere across your race view to choose a lane. Swipe to scroll long menus. Two-player phone views stack in portrait and sit side by side in landscape. The saved desktop layout stays unchanged.
 - Drive through a **Power Box** to collect an item. Coins improve the odds of a stronger item, especially when you're behind, and are spent when you get it. Items fire automatically after 3–6 seconds. **USE IN** shows the countdown and pausing freezes it.
 - You can carry **10 coins**. When your counter says **MAX**, coins hop over your kart. Racers behind you can collect them right away.
 - Cross glowing pads or steer through gold-edged **boost rings** for speed. The kart drifts, jumps and performs tricks automatically. At a fork your lane picks your road. The scanner skips the dashed lanes on the other road until the routes rejoin. The kart follows the road through loops, corkscrews and half-pipes. Low gravity makes jumps longer.
-- Hold Enter to pause (either player's switch in two-player), press Escape, or use the Pause button. Settings are available from both title and pause.
+- **Pause** in tap steering by reaching either edge, then tapping outward three more times. In hold steering, hold Scan to slide left or Select to slide right. Hold Select to pause. You can also use the Pause button.
 
 ## Direction Help
 

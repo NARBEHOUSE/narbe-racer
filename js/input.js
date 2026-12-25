@@ -66,7 +66,7 @@ NK.input = (function () {
   }
 
   function onKeyDown(e) {
-    if (!isSwitch(e.code) || e.repeat) return;
+    if (!isSwitch(e.code) || e.repeat || window.NarbeDrivingTap?.active()) return;
     const k = norm(e.code);
     const s = keys[k];
     if (s.down) return;                  // a second down with no up in between
@@ -79,7 +79,7 @@ NK.input = (function () {
   }
 
   function onKeyUp(e) {
-    if (!isSwitch(e.code)) return;
+    if (!isSwitch(e.code) || window.NarbeDrivingTap?.active()) return;
     const k = norm(e.code);
     const s = keys[k];
     // Every physical release restarts the bounce window, including the release
@@ -104,7 +104,7 @@ NK.input = (function () {
     if (!s.down) return;
     s.down = false;
     s.upAt = performance.now();
-    emit('up', code, e);
+    emit('cancel', code, e);
   }
 
   /** Forget every held key. A key still physically down stays ignored until it
@@ -115,7 +115,8 @@ NK.input = (function () {
       bounced[KEYS[i]] = false;
     }
     const sm = window.NarbeScanManager;
-    if (sm && typeof sm.resetInputState === 'function') {
+    // The desktop input owner keeps the quiet window through menu/race handoffs.
+    if (!window.NarbeSwitchInput?.desktop && sm && typeof sm.resetInputState === 'function') {
       try { sm.resetInputState(); } catch (e) { /* ignore */ }
     }
   }

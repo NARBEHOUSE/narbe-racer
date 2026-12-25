@@ -150,6 +150,40 @@ NK.ui = (function () {
 
 
   let choice=null,choiceStatus=null,spaceBraking=false;
+  const lane = window.NarbeLanePilot;
+  const preference = () => setting('steerMode', 'hold');
+  const useLane = () => lane.activeMode(preference());
+  const drive = lane.install({
+    saved:preference, menu:() => choice, menuOwner:() => C.PLAYER_KEYS[owner()],
+    step:code => releaseAction(code) === 'step', unlock:() => audio('resume'),
+    drivers:() => G().laneDrivers(), ready:() => G().laneReady(),
+    stopSteer:() => NK.controls.releaseAll(),
+    commit(i, n) { G().pressed(i); G().targetLane(i, n); },
+    pause:openPause
+  });
+  const twoPlayerKeys = () => 'Player 1 uses ' + lane.label('Space') + '. Player 2 uses ' + lane.label('Enter') + '.';
+  const pauseGuide = () => useLane()
+    ? lane.describe(players())
+    : window.NarbeSwitchInput?.desktop ? 'For a tap-only pause, set Steering to Tap to steer before you race.'
+    : 'If you use brief taps only, you may need help pressing Pause before the race finishes.';
+  function steeringOption() {
+    const saved = preference(), forced = lane.forced() && saved !== 'lane';
+    return {
+      id:'steering', icon:'🎚️', label:'Steering',
+      value:lane.modeName(forced ? 'lane' : saved),
+      note:forced ? esc(lane.steeringLabel(saved)) : '',
+      speech:'Steering. ' + lane.steeringLabel(saved),
+      action() {
+        setSetting('steerMode', saved === 'hold' ? 'step' : saved === 'step' && window.NarbeSwitchInput?.desktop ? 'lane' : 'hold');
+        refresh();
+      }
+    };
+  }
+  function schemeHelp() {
+    if (useLane()) return lane.describe();
+    return isAutoScan() ? 'One switch. ' + lane.label('Enter') + ' steers.'
+      : 'Two switches. ' + lane.label('Space') + ' left. ' + lane.label('Enter') + ' right.';
+  }
   let choiceAutoMode=!!window.NarbeScanManager?.getSettings().autoScan;
   const choiceListeners=new Set();
   const choicePrefs=()=>{const s=U.sm().getSettings();return{...s,autoScan:scanning(),parking:s.autoScan?s.parking:'off'};};
@@ -418,7 +452,7 @@ NK.ui = (function () {
 
   /* ── Overlay plumbing ────────────────────────────────────────────────── */
 
-  function showOverlay(on) {
+  function showOverlay(on, preserve = false) {
     overlayOn = on;if(!on)choice?.sync(null);
     const ov = $('nkOverlay');
     ov.classList.toggle('on', on);
@@ -437,7 +471,8 @@ NK.ui = (function () {
         if (held && !ignoreUntilRelease[k]) { ignoreUntilRelease[k] = true; ignoreSince[k] = t; }
       }
       clearKeys();
-      cardOpenedAt = t;
+      // Updating the current row is not a new screen. Keep the next deliberate tap.
+      if (!preserve) cardOpenedAt = t;
       if (inRace && NK.controls) NK.controls.suspend();
     }
   }
@@ -478,7 +513,7 @@ NK.ui = (function () {
     $('nkPlayerTag').innerHTML = meta.tag || '';
     $('nkHint').innerHTML = meta.hint || defaultHint();
     render();
-    showOverlay(true);
+    showOverlay(true, preserve);
     if (!meta.showcase) call('setPreview', null);
     syncChoice(!preserve);
     updateFocus();
@@ -527,12 +562,14 @@ NK.ui = (function () {
     const o = owner();
     let keys;
     if (o >= 0) {
-      keys = '<b>Player ' + (o + 1) + '</b>: press <kbd>' + C.PLAYER_KEYS[o] + '</kbd> when yours is lit';
+      keys = '<b>Player ' + (o + 1) + '</b>: press <kbd>' + esc(lane.label(C.PLAYER_KEYS[o])) + '</kbd> when yours is lit';
     } else if (isAutoScan()) {
       keys = players() === 2 ? 'Either switch picks the highlighted item'
-                             : '<kbd>Enter</kbd> picks the highlighted item';
+                             : '<kbd>' + esc(lane.label('Enter')) + '</kbd> picks the highlighted item';
     } else {
-      keys = 'Tap <kbd>Space</kbd> = next · hold <kbd>Space</kbd> = back · <kbd>Enter</kbd> = choose';
+      const scan = '<kbd>' + esc(lane.label('Space')) + '</kbd>';
+      keys = 'Tap ' + scan + ' = next · ' + (useLane() ? '' : 'hold ' + scan + ' = back · ') +
+        '<kbd>' + esc(lane.label('Enter')) + '</kbd> = choose';
     }
     return (isTouchScreen() ? 'Tap an item to pick it · ' : '') + keys;
   }
@@ -572,7 +609,7 @@ NK.ui = (function () {
       if (!overlayOn && inRace) openPause(-1);
       return;
     }
-    if (!isSwitchKey(e.code)) return;
+    if (!isSwitchKey(e.code) || drive.active()) return;
     e.preventDefault();
     if (e.repeat) return;
     audio('resume');                          // a switch press is a user gesture: unlock sound
@@ -597,13 +634,15 @@ NK.ui = (function () {
         backHoldTimer = null;
         didBackHold = true;
         step(-1);
-        backRepeatTimer = setInterval(() => step(-1), scanInterval());
+        if (U.sm()?.getSettings().repeatWhileHeld !== 'once') {
+          backRepeatTimer = setInterval(() => step(-1), scanInterval());
+        }
       }, SCAN_BACK_HOLD);
     }
   }
 
   function onKeyUp(e) {
-    if (!isSwitchKey(e.code)) return;
+    if (!isSwitchKey(e.code) || drive.active()) return;
     e.preventDefault();
     const k = normKey(e.code);
     if (ignoreUntilRelease[k]) { ignoreUntilRelease[k] = false; keyDown[k] = false;if(overlayOn)syncChoice(); return; }
@@ -628,12 +667,7 @@ NK.ui = (function () {
     restartAutoScan();
   }
 
-  /**
-   * The shared scan-manager swallows the key-up of a press it thinks was too
-   * short and sends this instead. Only the key it names is released — the
-   * other player may be holding theirs — and a too-short press still does the
-   * step or choice it would have done on a clean release.
-   */
+  /** Clear only the cancelled key. The other player may be holding theirs. */
   function onInputCancelled(e) {
     const k = e && e.detail ? normKey(e.detail.code) : null;
     if (k !== 'Space' && k !== 'Enter') return;
@@ -641,8 +675,7 @@ NK.ui = (function () {
     if(spaceBraking&&k==='Space'){spaceBraking=false;choice?.cancelInput();keyDown[k]=false;syncChoice();return;}
     const wasDown = keyDown[k];
     keyDown[k] = false;
-    let wasBack = false;
-    if (k === 'Space') { wasBack = didBackHold || !!backRepeatTimer; clearBackTimers(); }
+    if (k === 'Space') clearBackTimers();
     if (!overlayOn || !wasDown || !live(k)) { if (overlayOn) restartAutoScan(); return; }
     // The global guard owns acceptance; cancellation never commits a choice.
     pressIndex[k] = -1; choice?.cancelInput(); restartAutoScan();
@@ -656,7 +689,7 @@ NK.ui = (function () {
     return {
       players: players(),
       oneSwitch: isAutoScan(),
-      steerMode: setting('steerMode', 'hold'),
+      steerMode: useLane() ? 'lane' : preference(),
       steerSpeed: setting('steerSpeed', 'normal')
     };
   }
@@ -677,10 +710,12 @@ NK.ui = (function () {
     else if (how === 'restart') call('restartRace');
     else call('startSession');
     if (NK.controls) NK.controls.start(controlOpts());
+    drive.start(players());
   }
 
   function openPause(p) {
     if (overlayOn || !inRace) return;
+    drive.suspend();
     if (NK.controls) NK.controls.suspend();
     pausedBy = p === 0 || p === 1 ? p : -1;
     // The card goes up before the game pauses: pausing may report 'phase'
@@ -693,10 +728,12 @@ NK.ui = (function () {
     showOverlay(false);
     call('resume');
     if (NK.controls) NK.controls.resume(controlOpts());
+    drive.resume();
     U.speak('Go');
   }
 
   function endRace() {
+    drive.stop();
     inRace = false;
     doneSince = 0;
     if (NK.controls) NK.controls.stop();
@@ -818,7 +855,7 @@ NK.ui = (function () {
   }
 
   function playerTag(p) {
-    return '<span class="pt p' + (p + 1) + '">P' + (p + 1) + ' · ' + C.PLAYER_KEYS[p] + '</span>';
+    return '<span class="pt p' + (p + 1) + '">P' + (p + 1) + ' · ' + esc(lane.label(C.PLAYER_KEYS[p])) + '</span>';
   }
 
   /** A kart's one-line character, from whichever stat it changes most. */
@@ -936,7 +973,7 @@ NK.ui = (function () {
       art: logoHTML(),
       cardClass: 'title',
       title: '',
-      sub: 'Your vehicle accelerates automatically — you pick the line.',
+      sub: useLane() ? esc(lane.describe()) : 'Your vehicle accelerates automatically — you pick the line.',
       items: [
         { icon: '👤', label: '1 Player', speech: '1 Player',
           action: () => { call('setPlayers', 1); setScreen('rules'); } },
@@ -961,7 +998,7 @@ NK.ui = (function () {
       return {
         art: artHTML('🚦'),
         title: 'Choose the Rules',
-        sub: 'Each mode saves its own cups.' + (two ? '<br><b>Player 1 uses Space</b>, <b>Player 2 uses Enter</b>.' : ''),
+        sub: 'Each mode saves its own cups.' + (two ? '<br><b>' + esc(twoPlayerKeys()) + '</b>' : ''),
         items: [
           { icon: '🛡️', label: 'No-Fail', note: 'Guardrails everywhere. Finish a cup to open the next.' + esc(nofail),
             speech: 'No-Fail. Guardrails everywhere, and bumps only wobble you. Finish a cup to open the next.' + nofail,
@@ -972,7 +1009,7 @@ NK.ui = (function () {
           back(() => setScreen('title'))
         ],
         startIndex: last === 'open' ? 1 : 0,
-        speech: 'Choose the rules. No-Fail, or Open. Each mode saves its own cups.' + (two ? ' Player 1 uses Space, Player 2 uses Enter.' : '')
+        speech: 'Choose the rules. No-Fail, or Open. Each mode saves its own cups.' + (two ? ' ' + twoPlayerKeys() : '')
       };
     },
 
@@ -1057,7 +1094,7 @@ NK.ui = (function () {
         if (p === 1) setScreen('kart', { player: 0 });
         else setScreen('speed');
       }));
-      const key = C.PLAYER_KEYS[p];
+      const key = esc(lane.label(C.PLAYER_KEYS[p]));
       return {
         art: '',
         showcase: true,
@@ -1094,7 +1131,7 @@ NK.ui = (function () {
         action: () => chooseVehicle(p, ch.id, 'random')
       });
       list.push(back(() => setScreen('racer', { player: p })));
-      const key = C.PLAYER_KEYS[p];
+      const key = esc(lane.label(C.PLAYER_KEYS[p]));
       return {
         art: '',
         showcase: true,
@@ -1139,13 +1176,13 @@ NK.ui = (function () {
       return {
         art: artHTML('🏆'),
         title: 'Choose a Cup',
-        sub: (goal ? '<b>' + esc(goal) + '</b><br>' : '') + 'Points for every place. The top three earn trophies in named cups. If you use brief taps only, you may need help pressing Pause before the race finishes.',
+        sub: (goal ? '<b>' + esc(goal) + '</b><br>' : '') + 'Points for every place. The top three earn trophies in named cups. ' + pauseGuide(),
         items: list,
         layout: 'grid2',
         size: 'wide',
         cardClass: 'courses',
         startIndex: indexWhere(list, (it) => it.id === last, 0),
-        speech: 'Choose a cup. If you use brief taps only, you may need help pressing Pause before the race finishes.' + (goal ? ' ' + goal : '')
+        speech: 'Choose a cup. ' + pauseGuide() + (goal ? ' ' + goal : '')
       };
     },
 
@@ -1179,13 +1216,13 @@ NK.ui = (function () {
       return {
         art: '',
         title: tt ? 'Time Trial: Choose a Track' : 'Choose a Track',
-        sub: (goal ? '<b>' + esc(goal) + '</b><br>' : '') + 'If you use brief taps only, you may need help pressing Pause before the race finishes.',
+        sub: (goal ? '<b>' + esc(goal) + '</b><br>' : '') + pauseGuide(),
         items: list,
         layout: 'grid2',
         size: 'wide',
         cardClass: 'courses tracks',
         startIndex: indexWhere(list, (it) => it.id === last, 1),
-        speech: 'Choose a track. If you use brief taps only, you may need help pressing Pause before the race finishes.' + (goal ? ' ' + goal : '')
+        speech: 'Choose a track. ' + pauseGuide() + (goal ? ' ' + goal : '')
       };
     },
 
@@ -1227,7 +1264,9 @@ NK.ui = (function () {
       const one = isAutoScan();
       const stepMode = setting('steerMode', 'hold') === 'step';
       let steer;
-      if (!stepMode && !one) {
+      if (useLane()) {
+        steer = esc(lane.describe(players()));
+      } else if (!stepMode && !one) {
         steer = '<b>Hold Space</b> to slide left. <b>Hold Enter</b> to slide right. Let go and the vehicle settles into the nearest lane.';
       } else if (!stepMode) {
         steer = 'Only <b>Enter</b> steers. The glowing panel at the side shows which way your next hold goes. ' +
@@ -1239,19 +1278,22 @@ NK.ui = (function () {
         steer = 'A light walks across the five lanes at the bottom of the screen. <b>Press Enter</b> and your vehicle ' +
                 'drives to the lit lane. The <b>green</b> lane is the one the game suggests.';
       }
+      if (!useLane()) steer = steer.replace(/\b(Space|Enter)\b/g, key => esc(lane.label(key)));
       const pages = [
         { art: '🕹️', title: 'Steering',
           sub: '<p>Your vehicle speeds up and follows the road by itself.</p><p>' + steer + '</p>' +
-               '<p><b>Two players:</b> Player 1 uses Space and Player 2 uses Enter.</p>' },
+               '<p><b>Two players:</b> ' + esc(twoPlayerKeys()) + (useLane() ? ' Each driver has their own direction light.' : '') + '</p>' },
         { art: '⚡', title: 'Items and Boosts',
           sub: '<p>Drive through a <b>Power Box</b> to get an item.</p>' +
                '<p>Your item fires by itself after <b>3 to 6 seconds</b>. <b>USE IN</b> beside the item shows the countdown.</p>' +
                '<p>More <b>coins</b> improve your odds at a Power Box, especially when you are behind. Getting an item spends them. At ' + C.COIN_MAX + ' coins, extras hop over you for the next racer.</p>' +
                '<p>Glowing pads and road arrows give a free boost. Stay on the <b>inside of a bend</b> to charge a mini-turbo.</p>' },
         { art: '⏸️', title: 'Pausing and Menus',
-          sub: '<p>To pause, <b>hold Enter</b> (two players: hold your switch), or press the <b>Pause</b> button.</p>' +
-               '<p>In menus, tap <b>Space</b> to move, <b>hold Space</b> to scan backwards, and press <b>Enter</b> to choose.</p>' +
-               '<p>With <b>Auto Scan</b> on, the highlight moves by itself. Press <b>Enter</b> when it is on what you want.</p>' },
+          sub: (useLane() ? '<p>' + esc(pauseGuide()) + ' Choose Continue to resume.</p>' :
+            '<p>To pause, hold ' + esc(lane.label('Enter')) + ' or, with two players, your own switch. You can also press the Pause button.</p>') +
+            '<p>' + (isAutoScan() ? 'The highlight moves by itself. ' +
+              (players() === 2 ? 'Use either switch to choose in shared menus.' : 'Use ' + esc(lane.label('Enter')) + ' to choose.') :
+              'In menus, use ' + esc(lane.label('Space')) + ' to move and ' + esc(lane.label('Enter')) + ' to choose.') + '</p>' },
         { art: '🛣️', title: 'Forks and Jumps',
           sub: '<p>At a <b>fork</b>, your lane picks your route. Both roads lead back together.</p>' +
                '<p>Your kart handles jumps, loops, corkscrews and half-pipes by itself. In <b>low gravity</b>, jumps last longer.</p>' +
@@ -1267,21 +1309,13 @@ NK.ui = (function () {
                     action: () => setScreen('howto', { page: 0 }) });
       }
       if (page === 0) {
-        list.push({ icon: '🔁', label: 'Switch to ' + (one ? 'Two Switches' : 'One Switch'),
+        list.push({ id: 'switch-mode', icon: '🔁', label: 'Switch to ' + (one ? 'Two Switches' : 'One Switch'),
           speech: 'Switch to ' + (one ? 'two switches' : 'one switch'),
           action: () => {
             const s = U.sm();
-            if (s) s.toggleAutoScan();     // Auto Scan is the control scheme
-            refresh();
-            U.speak(isAutoScan() ? 'One switch. Enter plays the game.' : 'Two switches. Space left, Enter right.');
+            if (s) s.toggleAutoScan();
           } });
-        list.push({ icon: '🎚️', label: 'Steering', value: stepMode ? 'Press to Step' : 'Hold to Slide',
-          speech: 'Steering, ' + (stepMode ? 'press to step' : 'hold to slide'),
-          action: () => {
-            setSetting('steerMode', stepMode ? 'hold' : 'step');
-            refresh();
-            U.speak('Steering: ' + (stepMode ? 'hold to slide' : 'press to step'));
-          } });
+        list.push(steeringOption());
       }
       list.push(back(() => setScreen('title')));
       return {
@@ -1301,7 +1335,6 @@ NK.ui = (function () {
       const voiceName = v && v.getVoiceDisplayName ? v.getVoiceDisplayName(v.getCurrentVoice()) : 'Default';
       const autoScan = s ? s.getSettings().autoScan : false;
       const speed = s ? s.getScanInterval() : 2000;
-      const steerMode = setting('steerMode', 'hold');
       const steerSpeed = setting('steerSpeed', 'normal');
       const cue = U.clamp(setting('cueLevel', 1) | 0, 0, 2);
       const music = setting('music', true) !== false;
@@ -1318,14 +1351,7 @@ NK.ui = (function () {
           action: () => { if (v) { v.toggleTTS(); refresh(); if (v.getSettings().ttsEnabled) U.speak('Text to speech on'); } } },
         { icon: '🎙️', label: 'Voice', value: voiceName, speech: 'Voice, ' + voiceName,
           action: () => { if (v) { v.cycleVoice(); refresh(); U.speak('Voice changed'); } } },
-        { icon: '🎚️', label: 'Steering', value: steerMode === 'step' ? 'Press to Step' : 'Hold to Slide',
-          speech: 'Steering, ' + (steerMode === 'step' ? 'press to step' : 'hold to slide'),
-          action: () => {
-            const next = steerMode === 'step' ? 'hold' : 'step';
-            setSetting('steerMode', next);
-            refresh();
-            U.speak('Steering: ' + (next === 'step' ? 'press to step' : 'hold to slide'));
-          } },
+        steeringOption(),
         { icon: '🐢', label: 'Steering Speed', value: speedName, speech: 'Steering Speed, ' + speedName,
           action: () => {
             setSetting('steerSpeed', nextSpeed);
@@ -1358,15 +1384,11 @@ NK.ui = (function () {
         { icon: '📳', label: 'Camera Shake', value: shake ? 'On' : 'Off', speech: 'Camera Shake, ' + (shake ? 'On' : 'Off'),
           action: () => { setSetting('shake', !shake); refresh(); U.speak('Camera shake: ' + (shake ? 'off' : 'on')); } },
         // Auto Scan doubles as the control scheme, so say what it MEANS.
-        { icon: '🔁', label: 'Auto Scan', value: autoScan ? 'On — One Switch' : 'Off — Two Switches',
-          speech: autoScan ? 'Auto Scan on. One switch: Enter plays the game.'
-                           : 'Auto Scan off. Two switches: Space is left, Enter is right.',
+        { icon: '🔁', label: 'Auto Scan', value: autoScan ? 'On — One Switch' : 'Off — Two Switches', announcesOutcome:true,
+          speech:'Auto Scan ' + (autoScan ? 'on. ' : 'off. ') + schemeHelp(),
           action: () => {
             if (!s) return;
             s.toggleAutoScan();
-            refresh();
-            U.speak(s.getSettings().autoScan ? 'Auto scan on. One switch. Enter plays the game.'
-                                              : 'Auto scan off. Two switches. Space left, Enter right.');
           } },
         { icon: '⏲️', label: 'Scan Speed', value: (speed / 1000) + 's', speech: 'Scan Speed, ' + (speed / 1000) + ' seconds',
           action: () => { if (s) { s.cycleScanSpeed(); refresh(); U.speak('Scan speed ' + (s.getScanInterval() / 1000) + ' seconds'); } } },
@@ -1652,10 +1674,14 @@ NK.ui = (function () {
     // Keep menus in step if the hub changes scan settings while we are open.
     const s = U.sm();
     if (s && s.subscribe) s.subscribe(() => {
-      const mode=isAutoScan();if(mode!==choiceAutoMode){choiceAutoMode=mode;clearBackTimers();for(const key of ['Space','Enter'])if(keyDown[key]){ignoreUntilRelease[key]=true;ignoreSince[key]=performance.now();}}
+      const mode=isAutoScan(), changed=mode!==choiceAutoMode;
+      if(changed){choiceAutoMode=mode;clearBackTimers();for(const key of ['Space','Enter'])if(keyDown[key]){ignoreUntilRelease[key]=true;ignoreSince[key]=performance.now();}}
       if (!overlayOn) return;
       $('nkHint').innerHTML = meta.hint || defaultHint();
-      if(screen==='settings')refresh();else restartAutoScan();
+      if (screen === 'settings' || (changed && screen === 'howto')) {
+        refresh();
+        if (changed && mode) U.speak(schemeHelp());
+      } else restartAutoScan();
     });
 
     setScreen('title');
@@ -1666,10 +1692,19 @@ NK.ui = (function () {
 
   const api = {
     init, tick, setScreen, openPause, goToHub, leave,
+    suspendForRecovery() {
+      // The engine can fail before init or in the middle of a split race.
+      inRace = overlayOn = false;
+      stopAutoScan();
+      drive.stop();
+      clearKeys();
+      choice?.sync(null);
+    },
     debugRace() {
       inRace = true; doneSince = 0; lastResults = null; gpSummary = null;
       stopAutoScan(); showOverlay(false);
       if (NK.controls) NK.controls.start(controlOpts());
+      drive.start(players());
     },
     get ready() { return ready; },
     get screen() { return screen; },

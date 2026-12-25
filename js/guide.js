@@ -203,5 +203,11 @@ NK.guide = (function () {
     r.cue = result;
     return result;
   }
-  return { laneScores, update };
+  // Keep the target separate from the physical lane during a crossing.
+  function laneDecision(R, r) {
+    if (r.finished) return {finished:true};
+    const min = r.route?.minLane ?? 0, max = r.route?.maxLane ?? C.LANE_COUNT - 1;
+    return {lane:U.clamp(C.laneOf(r.x), min, max), min, max, target:U.clamp(r.targetLane, min, max)};
+  }
+  return { laneScores, update, laneDecision };
 })();

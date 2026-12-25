@@ -70,20 +70,76 @@ NK.main = (function () {
     });
     renderer.setScissorTest(false);
   }
+  let failed = false;
   function fail(err) {
     console.error('NARBE Racer:', err && err.stack || err);
+    if (failed) return;
+    failed = true;
     running = false;
+    NK.ui?.suspendForRecovery();
     if (NK.audio) NK.audio.stopAll();
     if (NK.controls) NK.controls.stop();
     const el = document.getElementById('loading');
     if (!el) return;
     el.replaceChildren(); el.style.display = 'flex'; el.style.zIndex = '1000';
     const title = document.createElement('h1'); title.textContent = 'The engine needs a restart';
-    const msg = document.createElement('p'); msg.textContent = 'Press Enter, Space, or choose Restart to try again.';
-    const btn = document.createElement('button'); btn.textContent = 'Restart game'; btn.style.cssText = 'font:inherit;min-height:64px;padding:16px 32px;border-radius:16px';
-    btn.onclick = () => location.reload(); el.append(title, msg, btn);
-    window.addEventListener('keyup', e => { if (['Enter', 'NumpadEnter', 'Space'].includes(e.code)) { e.stopImmediatePropagation(); location.reload(); } }, true);
-    NK.util.speak('The engine needs a restart. Press Enter or Space to restart the game.');
+    const status = document.createElement('div');
+    el.style.overflowY = 'auto';
+    el.style.gap = '1rem';
+    el.append(title, status);
+    const items = [
+      {id:'hub', label:'Back to Hub', action:() => NK.ui.leave()},
+      {id:'retry', label:'Restart game', action:() => location.reload()}
+    ];
+    for (const item of items) {
+      const btn = item.element = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = item.label;
+      btn.style.cssText = 'font:inherit;min-height:64px;padding:16px 32px;border-radius:16px;background:white;color:#1d1b2e';
+      btn.onclick = item.action;
+      el.append(btn);
+    }
+    // This card is independent of the WebGL scene and the split-race owner.
+    const recovery = NarbeChoiceScanAdapter.create({
+      stateHost:el, holdThreshold:3000, speak:text => NK.util.vm?.()?.speak(text),
+      onHighlight(current, state) {
+        for (const item of items) {
+          item.element.style.outline = item === current ? '6px ' + (state.braked ? 'dotted' : 'solid') + ' #ffd54f' : '';
+        }
+        current?.element.scrollIntoView({block:'nearest'});
+      },
+      onSelect:item => item.action()
+    });
+    recovery.sync({key:'engine-recovery', items, statusHost:status}, {fresh:true});
+    recovery.announce('The engine needs a restart. Choose Back to Hub or Restart game.');
+    // On Press and tap-only releases are handled by the shared choice scanner.
+    // Keep the native release path for the usual shortcut-enabled mode.
+    let pending = null;
+    function cancel() { pending = null; recovery.cancelInput(); }
+    function handle(e) {
+      const code = e.code === 'NumpadEnter' ? 'Enter' : e.code;
+      if (code !== 'Space' && code !== 'Enter') return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      if (e.type === 'keydown') {
+        if (pending || e.repeat) return;
+        pending = {code, brake:code === 'Space' && recovery.brakePress()};
+        if (!pending.brake) recovery.setInputHeld(true);
+      } else if (pending?.code === code) {
+        const {brake} = pending;
+        pending = null;
+        if (brake) recovery.brakeRelease();
+        else {
+          recovery.setInputHeld(false);
+          if (code === 'Space') recovery.step(1);
+          else recovery.select();
+        }
+      }
+    }
+    window.addEventListener('keydown', handle, true);
+    window.addEventListener('keyup', handle, true);
+    window.addEventListener('blur', cancel);
+    document.addEventListener('narbe-input-cancelled', cancel);
   }
   function loop(now) {
     requestAnimationFrame(loop); if (!running) return;

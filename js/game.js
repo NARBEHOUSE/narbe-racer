@@ -5,7 +5,7 @@ NK.game = (function () {
   const defaults = { cueLevel: 1, music: true, sfx: true, steerMode: 'hold', steerSpeed: 'normal', split: 'side', shake: true };
   const object = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   const data = Object.assign({}, defaults, object(U.load('settings', {})));
-  const valid = { cueLevel: [0,1,2], music: [true,false], sfx: [true,false], steerMode: ['hold','step'],
+  const valid = { cueLevel: [0,1,2], music: [true,false], sfx: [true,false], steerMode: ['hold','step','lane'],
     steerSpeed: C.STEER_ORDER, split: ['side','stack'], shake: [true,false] };
   Object.keys(defaults).forEach(k => { if (!valid[k].includes(data[k])) data[k] = defaults[k]; });
   let progress = object(U.load('progress', {}));
@@ -388,6 +388,7 @@ NK.game = (function () {
     });
   }
   function update(dt) {
+    if (!demo && R && !paused && !lastResults && window.NarbeDrivingTap?.blocked(dt)) return;
     AU.tick(); clock+=dt;
     refreshLayout();
     if(preview) {
@@ -469,6 +470,8 @@ NK.game = (function () {
     trophy,bestTime,setPreview,startSession,nextRace,restartRace:loadRace,
     quitToMenu(){saveFinishedCup();session.gp=null;lastResults=null;gpRoster=null;NK.controls.stop();loadAttract();},
     pause,resume,isRacing:()=>!demo&&!!R&&!lastResults,isPaused:()=>paused,phase:()=>phase,
+    laneReady:()=>R && (R.phase==='racing' || (R.phase==='countdown' && R.countdown<=2)),
+    laneDrivers:()=>R.humans.map(h=>NK.guide.laneDecision(R,h)),
     steer(i,d){if(R&&!demo&&!paused)R.setSteer(i,d);},targetLane(i,n){if(R&&!demo&&!paused)R.setTargetLane(i,n);},
     pressed(i){if(R&&!demo&&!paused)R.pressed(i);},lane:i=>R&&R.humans[i]?R.humans[i].lane:2,cue,
     laneRange:i=>R&&!demo&&R.humans[i]?.route || null,
